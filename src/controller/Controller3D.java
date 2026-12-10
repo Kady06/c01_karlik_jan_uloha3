@@ -6,6 +6,7 @@ import model.solids.Cube;
 import model.solids.CubicCurve;
 import model.solids.Cylinder;
 import model.solids.Gizmo;
+import model.solids.Helicoid;
 import model.solids.Pyramid;
 import model.solids.Torus;
 import rasterize.LineRasterizer;
@@ -14,7 +15,9 @@ import renderer.WireRenderer;
 import transforms.Camera;
 import transforms.Mat4;
 import transforms.Vec3D;
+import view.ControlPanel;
 import view.Panel;
+import view.Window;
 
 import javax.swing.Timer;
 import java.awt.event.KeyAdapter;
@@ -36,6 +39,7 @@ public class Controller3D {
     }
 
     private final Panel panel;
+    private final ControlPanel ui;
     private final LineRasterizer lineRasterizer;
     private final WireRenderer renderer;
     private final Camera camera = new Camera();
@@ -44,12 +48,17 @@ public class Controller3D {
     private final Axes axes = new Axes(2.5);
     private final Gizmo gizmo = new Gizmo(1.2);
     private CubicCurve cubicCurve;
+    private Torus torus;
+    private Pyramid pyramid;
+    private Helicoid helicoid;
+    private Vec3D pyramidBasePos;
 
     private int activeIndex = 0;
     private TransformMode transformMode = TransformMode.TRANSLATE;
     private boolean localSpace = true;
     private boolean perspective = true;
     private boolean animating = false;
+    private double animTime;
 
     private int lastMouseX;
     private int lastMouseY;
@@ -60,40 +69,110 @@ public class Controller3D {
 
     private final Timer animationTimer;
 
-    public Controller3D(Panel panel) {
-        this.panel = panel;
+    public Controller3D(Window window) {
+        this.panel = window.getPanel();
+        this.ui = window.getControlPanel();
         this.lineRasterizer = new LineRasterizerTrivial(panel.getRaster());
         this.renderer = new WireRenderer(lineRasterizer, panel.getRaster().getWidth(), panel.getRaster().getHeight());
 
         initScene();
         initListeners();
+        initUi();
 
         animationTimer = new Timer(16, e -> {
-            Solid active = getActiveSolid();
-            if (active != null && active.isTransformable()) {
-                active.rotateY(0.03, localSpace);
-                redraw();
+            animTime += 0.04;
+            if (torus != null) {
+                torus.rotateY(0.03, true);
             }
+            if (pyramid != null) {
+                pyramid.rotateY(-0.02, true);
+                pyramid.setTranslation(
+                        pyramidBasePos.x,
+                        pyramidBasePos.y + Math.sin(animTime) * 0.45,
+                        pyramidBasePos.z
+                );
+            }
+            if (helicoid != null) {
+                helicoid.animate(animTime);
+            }
+            updateUi();
+            redraw();
         });
 
+        updateUi();
         redraw();
         printHelp();
-        printStatus();
     }
 
     private void initScene() {
-        solids.add(new Pyramid());
+        pyramid = new Pyramid();
+        pyramidBasePos = pyramid.getTranslation();
+        solids.add(pyramid);
         solids.add(new Cylinder(24));
-        solids.add(new Torus(24, 12));
+        torus = new Torus(24, 12);
+        solids.add(torus);
         solids.add(new Cube());
         cubicCurve = new CubicCurve(CubicCurve.Type.BEZIER, 32);
         solids.add(cubicCurve);
+        helicoid = new Helicoid(10, 24);
+        solids.add(helicoid);
+    }
+
+    private void initUi() {
+        ui.onPrecisionChanged(value -> {
+            cubicCurve.setPrecision(value);
+            updateUi();
+            redraw();
+            focusCanvas();
+        });
+        ui.onSurfaceChanged(value -> {
+            helicoid.setResolution(Math.max(4, value / 2), value);
+            updateUi();
+            redraw();
+            focusCanvas();
+        });
+        ui.onCubicTypeChanged(type -> {
+            cubicCurve.setType(type);
+            selectSolid(solids.indexOf(cubicCurve));
+            updateUi();
+            redraw();
+            focusCanvas();
+        });
+        ui.onAnimationToggled(on -> {
+            setAnimating(on);
+            focusCanvas();
+        });
+        ui.onProjectionToggled(on -> {
+            perspective = on;
+            updateUi();
+            redraw();
+            focusCanvas();
+        });
+        ui.onLocalToggled(on -> {
+            localSpace = on;
+            updateUi();
+            redraw();
+            focusCanvas();
+        });
+        ui.addFocusReturn(this::focusCanvas);
+        ui.syncPrecision(cubicCurve.getPrecision());
+        ui.syncSurface(helicoid.getSlicesV());
+        ui.syncCubicType(cubicCurve.getType());
     }
 
     private void initListeners() {
+        KeyAdapter keys = new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                handleKey(e);
+            }
+        };
+        panel.addKeyListener(keys);
+
         panel.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
+                panel.requestFocusInWindow();
                 if (e.getButton() == MouseEvent.BUTTON1) {
                     looking = true;
                     mouseMovedWhilePressed = false;
@@ -152,13 +231,10 @@ public class Controller3D {
                 redraw();
             }
         });
+    }
 
-        panel.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                handleKey(e);
-            }
-        });
+    private void focusCanvas() {
+        panel.requestFocusInWindow();
     }
 
     private void trySelectAt(int x, int y) {
@@ -167,6 +243,7 @@ public class Controller3D {
         int picked = renderer.pickSolid(solids, view, projection, x, y, PICK_DISTANCE);
         if (picked >= 0) {
             selectSolid(picked);
+            updateUi();
             redraw();
         }
     }
@@ -182,33 +259,19 @@ public class Controller3D {
             case KeyEvent.VK_SHIFT -> camera.up();
             case KeyEvent.VK_CONTROL -> camera.down();
 
-            case KeyEvent.VK_P -> {
-                perspective = !perspective;
-                System.out.println("Projekce: " + (perspective ? "perspektivní" : "pravoúhlá"));
-            }
+            case KeyEvent.VK_P -> perspective = !perspective;
 
-            case KeyEvent.VK_T -> {
-                transformMode = TransformMode.TRANSLATE;
-                System.out.println("Režim transformace: TRANSLATE");
-            }
-            case KeyEvent.VK_R -> {
-                transformMode = TransformMode.ROTATE;
-                System.out.println("Režim transformace: ROTATE");
-            }
-            case KeyEvent.VK_G -> {
-                transformMode = TransformMode.SCALE;
-                System.out.println("Režim transformace: SCALE");
-            }
-            case KeyEvent.VK_L -> {
-                localSpace = !localSpace;
-                System.out.println("Prostor transformace: " + (localSpace ? "LOKÁLNÍ" : "GLOBÁLNÍ"));
-            }
+            case KeyEvent.VK_T -> transformMode = TransformMode.TRANSLATE;
+            case KeyEvent.VK_R -> transformMode = TransformMode.ROTATE;
+            case KeyEvent.VK_G -> transformMode = TransformMode.SCALE;
+            case KeyEvent.VK_L -> localSpace = !localSpace;
 
             case KeyEvent.VK_1, KeyEvent.VK_NUMPAD1 -> selectSolid(0);
             case KeyEvent.VK_2, KeyEvent.VK_NUMPAD2 -> selectSolid(1);
             case KeyEvent.VK_3, KeyEvent.VK_NUMPAD3 -> selectSolid(2);
             case KeyEvent.VK_4, KeyEvent.VK_NUMPAD4 -> selectSolid(3);
             case KeyEvent.VK_5, KeyEvent.VK_NUMPAD5 -> selectSolid(4);
+            case KeyEvent.VK_6, KeyEvent.VK_NUMPAD6 -> selectSolid(5);
 
             case KeyEvent.VK_LEFT -> transformActive(-1, 0, 0);
             case KeyEvent.VK_RIGHT -> transformActive(1, 0, 0);
@@ -218,35 +281,23 @@ public class Controller3D {
             case KeyEvent.VK_PAGE_DOWN -> transformActive(0, 0, 1);
 
             case KeyEvent.VK_C -> {
-                if (getActiveSolid() instanceof CubicCurve curve) {
-                    curve.cycleType();
-                    System.out.println("Kubika: " + curve.getType());
-                } else if (cubicCurve != null) {
-                    cubicCurve.cycleType();
-                    selectSolid(solids.indexOf(cubicCurve));
-                    System.out.println("Kubika: " + cubicCurve.getType());
-                }
+                cubicCurve.cycleType();
+                selectSolid(solids.indexOf(cubicCurve));
             }
             case KeyEvent.VK_PLUS, KeyEvent.VK_EQUALS -> {
-                if (getActiveSolid() instanceof CubicCurve curve) {
-                    curve.changePrecision(4);
-                    System.out.println("Přesnost kubiky: " + curve.getPrecision());
-                }
+                cubicCurve.changePrecision(4);
             }
             case KeyEvent.VK_MINUS -> {
-                if (getActiveSolid() instanceof CubicCurve curve) {
-                    curve.changePrecision(-4);
-                    System.out.println("Přesnost kubiky: " + curve.getPrecision());
-                }
+                cubicCurve.changePrecision(-4);
             }
 
-            case KeyEvent.VK_SPACE -> toggleAnimation();
+            case KeyEvent.VK_SPACE -> setAnimating(!animating);
             case KeyEvent.VK_H -> printHelp();
-            case KeyEvent.VK_I -> printStatus();
             default -> {
                 return;
             }
         }
+        updateUi();
         redraw();
     }
 
@@ -293,17 +344,14 @@ public class Controller3D {
             return;
         }
         activeIndex = index;
-        System.out.println("Aktivní těleso: " + describe(getActiveSolid()));
     }
 
-    private void toggleAnimation() {
-        animating = !animating;
+    private void setAnimating(boolean on) {
+        animating = on;
         if (animating) {
             animationTimer.start();
-            System.out.println("Animace: zapnuta");
         } else {
             animationTimer.stop();
-            System.out.println("Animace: vypnuta");
         }
     }
 
@@ -356,34 +404,39 @@ public class Controller3D {
         panel.repaint();
     }
 
+    private void updateUi() {
+        Solid active = getActiveSolid();
+        String status = "Aktivní: " + describe(active)
+                + "\nTransformace: " + transformMode
+                + "\nProstor: " + (localSpace ? "lokální" : "globální")
+                + "\nProjekce: " + (perspective ? "perspektivní" : "pravoúhlá")
+                + "\nAnimace: " + (animating ? "zapnuta" : "vypnuta")
+                + "\nKubika: " + cubicCurve.getType() + " n=" + cubicCurve.getPrecision()
+                + "\nHelikoid: u=" + helicoid.getSlicesU() + " v=" + helicoid.getSlicesV();
+        ui.setStatus(status);
+        ui.syncPrecision(cubicCurve.getPrecision());
+        ui.syncSurface(helicoid.getSlicesV());
+        ui.syncCubicType(cubicCurve.getType());
+        ui.syncAnimation(animating);
+        ui.syncProjection(perspective);
+        ui.syncLocal(localSpace);
+    }
+
     private String describe(Solid solid) {
         if (solid instanceof CubicCurve curve) {
             return curve.getDisplayName();
         }
-        return solid.getName();
+        return solid == null ? "-" : solid.getName();
     }
 
     private void printHelp() {
         System.out.println("""
 
                 === Ovládání (Úloha 3) ===
-                Kamera:      WSAD pohyb, QE natočení, SHIFT nahoru, CTRL dolů, LMB rozhlížení
-                Výběr:       LMB klik (žlutá), 1 Pyramida | 2 Válec | 3 Torus | 4 Krychle | 5 Kubika
-                Projekce:    P = perspektivní / pravoúhlá
-                Režim:       T translace | R rotace | G scale
-                Prostor:     L = lokální / globální transformace
-                Transform.:  šipky, PgUp/PgDn, kolečko myši
-                Kubiky:      C = Bézier/Ferguson/Coons, +/- přesnost
-                Bonus:       MEZERNÍK animace aktivního tělesa
-                Info:        H nápověda, I stav
+                WSAD pohyb, QE natočení, SHIFT/CTRL výška, LMB rozhlížení/výběr
+                1-6 tělesa, P projekce, T/R/G transformace, L lokální/globální
+                C kubika, +/- přesnost, SPACE animace
+                UI panel vpravo: stav, slider přesnosti, helikoid, přepínače
                 """);
-    }
-
-    private void printStatus() {
-        System.out.println("Aktivní: " + describe(getActiveSolid())
-                + " | režim=" + transformMode
-                + " | prostor=" + (localSpace ? "lokální" : "globální")
-                + " | projekce=" + (perspective ? "perspektivní" : "pravoúhlá")
-                + " | animace=" + (animating ? "on" : "off"));
     }
 }
