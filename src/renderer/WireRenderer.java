@@ -28,7 +28,10 @@ public class WireRenderer {
     }
 
     public void render(Solid solid, Mat4 view, Mat4 projection, int overrideColor) {
-        Mat4 mvp = projection.mul(view.mul(solid.getModel()));
+        Mat4 mvp = (solid instanceof Axes)
+                ? projection.mul(view)
+                : projection.mul(view.mul(solid.getModel()));
+
         List<Point3D> vertices = solid.getVertexBuffer();
         List<Integer> indices = solid.getIndexBuffer();
 
@@ -45,7 +48,7 @@ public class WireRenderer {
                 color = gizmo.getAxisColor(e / 2);
             }
 
-            drawClippedEdge(a, b, color);
+            drawStrictClippedEdge(a, b, color);
         }
     }
 
@@ -79,33 +82,18 @@ public class WireRenderer {
     }
 
     private Optional<int[]> projectEdge(Point3D a, Point3D b) {
-        final double eps = 1e-4;
-        boolean aVisible = a.w > eps;
-        boolean bVisible = b.w > eps;
-        if (!aVisible && !bVisible) {
+        if (!isInsideViewVolume(a) || !isInsideViewVolume(b)) {
             return Optional.empty();
         }
 
-        Point3D p1 = a;
-        Point3D p2 = b;
-        if (!aVisible) {
-            p1 = clipToPositiveW(a, b, eps);
-        } else if (!bVisible) {
-            p2 = clipToPositiveW(b, a, eps);
-        }
-
-        Optional<Vec3D> d1 = p1.dehomog();
-        Optional<Vec3D> d2 = p2.dehomog();
+        Optional<Vec3D> d1 = a.dehomog();
+        Optional<Vec3D> d2 = b.dehomog();
         if (d1.isEmpty() || d2.isEmpty()) {
             return Optional.empty();
         }
 
         Vec3D v1 = d1.get();
         Vec3D v2 = d2.get();
-        if (outOfNdc(v1) && outOfNdc(v2)) {
-            return Optional.empty();
-        }
-
         return Optional.of(new int[]{
                 toScreenX(v1.x), toScreenY(v1.y),
                 toScreenX(v2.x), toScreenY(v2.y)
@@ -125,29 +113,13 @@ public class WireRenderer {
         return Math.hypot(px - projX, py - projY);
     }
 
-
-
-    private void drawClippedEdge(Point3D a, Point3D b, int color) {
-        final double eps = 1e-4;
-
-        boolean aVisible = a.w > eps;
-        boolean bVisible = b.w > eps;
-
-        if (!aVisible && !bVisible) {
+    private void drawStrictClippedEdge(Point3D a, Point3D b, int color) {
+        if (!isInsideViewVolume(a) || !isInsideViewVolume(b)) {
             return;
         }
 
-        Point3D p1 = a;
-        Point3D p2 = b;
-
-        if (!aVisible) {
-            p1 = clipToPositiveW(a, b, eps);
-        } else if (!bVisible) {
-            p2 = clipToPositiveW(b, a, eps);
-        }
-
-        Optional<Vec3D> d1 = p1.dehomog();
-        Optional<Vec3D> d2 = p2.dehomog();
+        Optional<Vec3D> d1 = a.dehomog();
+        Optional<Vec3D> d2 = b.dehomog();
         if (d1.isEmpty() || d2.isEmpty()) {
             return;
         }
@@ -155,31 +127,21 @@ public class WireRenderer {
         Vec3D v1 = d1.get();
         Vec3D v2 = d2.get();
 
-
-        if (outOfNdc(v1) && outOfNdc(v2)) {
-            return;
-        }
-
-        int x1 = toScreenX(v1.x);
-        int y1 = toScreenY(v1.y);
-        int x2 = toScreenX(v2.x);
-        int y2 = toScreenY(v2.y);
-
-        lineRasterizer.rasterize(x1, y1, x2, y2, color);
-    }
-
-    private Point3D clipToPositiveW(Point3D behind, Point3D front, double eps) {
-        double t = (eps - behind.w) / (front.w - behind.w);
-        return new Point3D(
-                behind.x + t * (front.x - behind.x),
-                behind.y + t * (front.y - behind.y),
-                behind.z + t * (front.z - behind.z),
-                eps
+        lineRasterizer.rasterize(
+                toScreenX(v1.x), toScreenY(v1.y),
+                toScreenX(v2.x), toScreenY(v2.y),
+                color
         );
     }
 
-    private boolean outOfNdc(Vec3D v) {
-        return v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2 || v.z < -1.2 || v.z > 1.2;
+    private boolean isInsideViewVolume(Point3D p) {
+        final double eps = 1e-6;
+        if (p.w <= eps) {
+            return false;
+        }
+        return Math.abs(p.x) <= p.w
+                && Math.abs(p.y) <= p.w
+                && Math.abs(p.z) <= p.w;
     }
 
     private int toScreenX(double ndcX) {

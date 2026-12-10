@@ -5,9 +5,9 @@ import transforms.Point3D;
 
 public class Axes extends Solid {
 
-    public static final int COLOR_X = 0xff3333;
-    public static final int COLOR_Y = 0x33ff66;
-    public static final int COLOR_Z = 0x3399ff;
+    public static final int COLOR_X = 0xff0000;
+    public static final int COLOR_Y = 0x00ff00;
+    public static final int COLOR_Z = 0x0000ff;
 
     public Axes(double length) {
         super("Osy XYZ", 0xffffff);
@@ -17,7 +17,6 @@ public class Axes extends Solid {
         vertexBuffer.add(new Point3D(length, 0, 0));
         vertexBuffer.add(new Point3D(0, length, 0));
         vertexBuffer.add(new Point3D(0, 0, length));
-
 
         addEdge(0, 1);
         addEdge(0, 2);
