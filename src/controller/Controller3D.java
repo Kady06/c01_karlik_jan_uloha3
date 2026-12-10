@@ -175,8 +175,10 @@ public class Controller3D {
             case KeyEvent.VK_S -> camera.backward();
             case KeyEvent.VK_A -> camera.left();
             case KeyEvent.VK_D -> camera.right();
-            case KeyEvent.VK_Q -> camera.down();
-            case KeyEvent.VK_E -> camera.up();
+            case KeyEvent.VK_Q -> camera.turnLeft();
+            case KeyEvent.VK_E -> camera.turnRight();
+            case KeyEvent.VK_SHIFT -> camera.up();
+            case KeyEvent.VK_CONTROL -> camera.down();
 
             case KeyEvent.VK_P -> {
                 perspective = !perspective;
@@ -349,7 +351,7 @@ public class Controller3D {
         System.out.println("""
 
                 === Ovládání (Úloha 3) ===
-                Kamera:      WSAD pohyb, Q/E výška, LMB tažení = rozhlížení
+                Kamera:      WSAD pohyb, QE natočení, SHIFT nahoru, CTRL dolů, LMB rozhlížení
                 Výběr:       LMB klik (žlutá), 1 Pyramida | 2 Válec | 3 Torus | 4 Bézier
                 Projekce:    P = perspektivní / pravoúhlá
                 Režim:       T translace | R rotace | G scale

@@ -6,17 +6,19 @@ public class Camera {
     private double azimuth;
     private double zenith;
     private final double moveSpeed;
+    private final double turnSpeed;
     private final double sensitivity;
 
     public Camera() {
-        this(new Vec3D(0, 2.5, 8), Math.PI, 0, 0.15, 0.005);
+        this(new Vec3D(0, 2.5, 8), Math.PI, 0, 0.15, 0.05, 0.005);
     }
 
-    public Camera(Vec3D position, double azimuth, double zenith, double moveSpeed, double sensitivity) {
+    public Camera(Vec3D position, double azimuth, double zenith, double moveSpeed, double turnSpeed, double sensitivity) {
         this.position = position;
         this.azimuth = azimuth;
         this.zenith = zenith;
         this.moveSpeed = moveSpeed;
+        this.turnSpeed = turnSpeed;
         this.sensitivity = sensitivity;
         clampZenith();
     }
@@ -60,6 +62,14 @@ public class Camera {
 
     public void down() {
         position = position.sub(new Vec3D(0, moveSpeed, 0));
+    }
+
+    public void turnLeft() {
+        azimuth += turnSpeed;
+    }
+
+    public void turnRight() {
+        azimuth -= turnSpeed;
     }
 
     public void addAzimuth(double deltaPixels) {
