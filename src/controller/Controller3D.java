@@ -2,7 +2,8 @@ package controller;
 
 import model.Solid;
 import model.solids.Axes;
-import model.solids.BezierCurve;
+import model.solids.Cube;
+import model.solids.CubicCurve;
 import model.solids.Cylinder;
 import model.solids.Gizmo;
 import model.solids.Pyramid;
@@ -42,7 +43,7 @@ public class Controller3D {
     private final List<Solid> solids = new ArrayList<>();
     private final Axes axes = new Axes(2.5);
     private final Gizmo gizmo = new Gizmo(1.2);
-    private BezierCurve bezierCurve;
+    private CubicCurve cubicCurve;
 
     private int activeIndex = 0;
     private TransformMode transformMode = TransformMode.TRANSLATE;
@@ -84,8 +85,9 @@ public class Controller3D {
         solids.add(new Pyramid());
         solids.add(new Cylinder(24));
         solids.add(new Torus(24, 12));
-        bezierCurve = new BezierCurve(32);
-        solids.add(bezierCurve);
+        solids.add(new Cube());
+        cubicCurve = new CubicCurve(CubicCurve.Type.BEZIER, 32);
+        solids.add(cubicCurve);
     }
 
     private void initListeners() {
@@ -206,6 +208,7 @@ public class Controller3D {
             case KeyEvent.VK_2, KeyEvent.VK_NUMPAD2 -> selectSolid(1);
             case KeyEvent.VK_3, KeyEvent.VK_NUMPAD3 -> selectSolid(2);
             case KeyEvent.VK_4, KeyEvent.VK_NUMPAD4 -> selectSolid(3);
+            case KeyEvent.VK_5, KeyEvent.VK_NUMPAD5 -> selectSolid(4);
 
             case KeyEvent.VK_LEFT -> transformActive(-1, 0, 0);
             case KeyEvent.VK_RIGHT -> transformActive(1, 0, 0);
@@ -214,16 +217,26 @@ public class Controller3D {
             case KeyEvent.VK_PAGE_UP -> transformActive(0, 0, -1);
             case KeyEvent.VK_PAGE_DOWN -> transformActive(0, 0, 1);
 
+            case KeyEvent.VK_C -> {
+                if (getActiveSolid() instanceof CubicCurve curve) {
+                    curve.cycleType();
+                    System.out.println("Kubika: " + curve.getType());
+                } else if (cubicCurve != null) {
+                    cubicCurve.cycleType();
+                    selectSolid(solids.indexOf(cubicCurve));
+                    System.out.println("Kubika: " + cubicCurve.getType());
+                }
+            }
             case KeyEvent.VK_PLUS, KeyEvent.VK_EQUALS -> {
-                if (getActiveSolid() instanceof BezierCurve curve) {
+                if (getActiveSolid() instanceof CubicCurve curve) {
                     curve.changePrecision(4);
-                    System.out.println("Přesnost Bézier: " + curve.getPrecision());
+                    System.out.println("Přesnost kubiky: " + curve.getPrecision());
                 }
             }
             case KeyEvent.VK_MINUS -> {
-                if (getActiveSolid() instanceof BezierCurve curve) {
+                if (getActiveSolid() instanceof CubicCurve curve) {
                     curve.changePrecision(-4);
-                    System.out.println("Přesnost Bézier: " + curve.getPrecision());
+                    System.out.println("Přesnost kubiky: " + curve.getPrecision());
                 }
             }
 
@@ -344,6 +357,9 @@ public class Controller3D {
     }
 
     private String describe(Solid solid) {
+        if (solid instanceof CubicCurve curve) {
+            return curve.getDisplayName();
+        }
         return solid.getName();
     }
 
@@ -352,12 +368,12 @@ public class Controller3D {
 
                 === Ovládání (Úloha 3) ===
                 Kamera:      WSAD pohyb, QE natočení, SHIFT nahoru, CTRL dolů, LMB rozhlížení
-                Výběr:       LMB klik (žlutá), 1 Pyramida | 2 Válec | 3 Torus | 4 Bézier
+                Výběr:       LMB klik (žlutá), 1 Pyramida | 2 Válec | 3 Torus | 4 Krychle | 5 Kubika
                 Projekce:    P = perspektivní / pravoúhlá
                 Režim:       T translace | R rotace | G scale
                 Prostor:     L = lokální / globální transformace
                 Transform.:  šipky, PgUp/PgDn, kolečko myši
-                Bézier:      +/- přesnost
+                Kubiky:      C = Bézier/Ferguson/Coons, +/- přesnost
                 Bonus:       MEZERNÍK animace aktivního tělesa
                 Info:        H nápověda, I stav
                 """);
